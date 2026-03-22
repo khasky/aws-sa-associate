@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  SAA study example — customer-managed KMS key and S3 bucket with default SSE-KMS encryption.
+  Empty the bucket before deleting the stack.
+
+Parameters:
+  BucketNameSuffix:
+    Type: String
+    Description: Suffix to make the bucket name globally unique (lowercase, no spaces).
+    AllowedPattern: '^[a-z0-9][a-z0-9-]{1,42}[a-z0-9]$'
+    ConstraintDescription: Use 3-44 lowercase letters, numbers, or hyphens.
+
+Resources:
+  EncryptionKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: CMK for S3 default encryption (demo)
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: Allow S3 Service
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey
+            Resource: '*'
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub 's3.${AWS::Region}.amazonaws.com'
+
+  EncryptionKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/saa-demo-${AWS::StackName}'
+      TargetKeyId: !Ref EncryptionKey
+
+  DemoBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'saa-demo-${BucketNameSuffix}-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !Ref EncryptionKey
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+Outputs:
+  BucketName:
+    Description: Name of the created bucket
+    Value: !Ref DemoBucket
+  KmsKeyArn:
+    Description: ARN of the customer managed key
+    Value: !GetAtt EncryptionKey.Arn
